@@ -1,12 +1,12 @@
-import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { db, type Phrase } from "../db";
+import { useSavedList } from "../useSavedList";
 import { PhraseEditor } from "./PhraseEditor";
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function Words() {
-  const phrases = useLiveQuery(() => db.phrases.orderBy("createdAt").reverse().toArray());
+  const phrases = useSavedList("all words", () => db.phrases.orderBy("createdAt").reverse().toArray());
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Phrase | null>(null);
   const wanted = plain(search.trim());

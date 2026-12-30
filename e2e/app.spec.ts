@@ -237,6 +237,23 @@ test.describe("with mocks", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  test("the word list stays on screen when switching tabs", async ({ page }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await page.getByLabel("Type a Spanish phrase").fill("gato");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".words li")).toHaveCount(1);
+    await page.getByRole("button", { name: "Practice" }).click();
+    await expect(page.getByRole("heading", { name: "Practice" })).toBeVisible();
+    // Count at once, before the database can have answered.
+    const atOnce = await page.evaluate(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "Listen")!.click();
+      await Promise.resolve();
+      return [document.querySelector("h1")?.textContent, document.querySelectorAll(".words li").length];
+    });
+    expect(atOnce).toEqual(["Listen", 1]);
+  });
+
   test("edit a word, change its picture, then back up and restore", async ({ page }) => {
     await mockPhone(page);
     page.on("dialog", (d) => d.accept());

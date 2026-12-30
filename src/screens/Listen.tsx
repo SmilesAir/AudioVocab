@@ -1,4 +1,3 @@
-import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { db, getSettings, normalize, type Phrase } from "../db";
 import { ListenMachine, type Phase } from "../listen/listenMachine";
@@ -6,6 +5,7 @@ import { latestStep, log, onLog } from "../log";
 import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
 import { ScreenLock } from "../services/wakeLock";
 import { deletePhrase, lookup } from "../vocab";
+import { useSavedList } from "../useSavedList";
 import { PhraseEditor } from "./PhraseEditor";
 
 const LABEL: Record<Phase, string> = {
@@ -42,7 +42,7 @@ export function Listen() {
   const [undoProblem, setUndoProblem] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [editing, setEditing] = useState<Phrase | null>(null);
-  const recent = useLiveQuery(() => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
+  const recent = useSavedList("latest words", () => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
 
   useEffect(() => {
     const onHide = () => {
