@@ -162,9 +162,13 @@ test.describe("with mocks", () => {
     await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
     await expect(page.getByRole("button", { name: "Tap to resume" })).toBeVisible();
     await expect(page.getByText("Waiting to translate")).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Show log" }).click();
+    await expect(page.locator("pre")).toContainText('heard "la mariposa"');
     await addKeys(page); // Saving a key finishes the waiting phrase.
     await page.getByRole("button", { name: "Words" }).click();
     await expect(page.getByText("the butterfly")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("audiovocab-log"))).not.toContain("sk-ant");
   });
 
   test("edit a word, change its picture, then back up and restore", async ({ page }) => {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { exportBackup, readBackup, restoreBackup } from "../backup";
 import { saveSettings, type Accent, type ModelId, type Settings } from "../db";
+import { fullLog, VERSION } from "../log";
 import { cleanKey, keyProblem, PRICES, translate } from "../services/translate";
 import { useSettings } from "../useSettings";
 import { catchUp } from "../vocab";
@@ -12,6 +13,7 @@ export function SettingsScreen() {
       <h1>Settings</h1>
       {settings && <SettingsForm initial={settings} usage={settings.usage} />}
       <BackupTools />
+      <Troubleshooting />
     </section>
   );
 }
@@ -88,6 +90,23 @@ function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["
         {usage.calls} translations, {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens, about ${usage.cost.toFixed(4)} in total.
       </p>
     </form>
+  );
+}
+
+function Troubleshooting() {
+  const [text, setText] = useState("");
+  const [copied, setCopied] = useState(false);
+  return (
+    <div>
+      <h2>Troubleshooting</h2>
+      <p>Version {VERSION}</p>
+      <p>The log lists recent steps and the phrases you said. It never includes your API key.</p>
+      <div className="row">
+        <button onClick={() => setText(fullLog())}>Show log</button>
+        {text && <button onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy log"}</button>}
+      </div>
+      {text && <pre>{text}</pre>}
+    </div>
   );
 }
 

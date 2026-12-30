@@ -2,6 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { db, getSettings, type Phrase } from "../db";
 import { ListenMachine, type Phase } from "../listen/listenMachine";
+import { latestStep, log, onLog } from "../log";
 import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
 import { ScreenLock } from "../services/wakeLock";
 import { deletePhrase, lookup } from "../vocab";
@@ -21,14 +22,23 @@ export function Listen() {
     () =>
       new ListenMachine({
         recognize: async (signal, onInterim) => recognizeOnce((await getSettings()).accent, signal, onInterim),
-        lookup,
-        speak: (text, signal) => speak(text, "en-US", signal),
+        lookup: (heard) => {
+          log(`heard "${heard}"`);
+          return lookup(heard);
+        },
+        speak: async (text, signal) => {
+          log("speaking");
+          await speak(text, "en-US", signal);
+          log("finished speaking");
+        },
+        step: latestStep,
         lock: new ScreenLock(setLockProblem),
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
         now: Date.now,
       }),
   );
   const { phase, heard, message } = useSyncExternalStore(machine.subscribe, machine.getState);
+  const step = useSyncExternalStore(onLog, latestStep);
   const [typed, setTyped] = useState("");
   const [editing, setEditing] = useState<Phrase | null>(null);
   const recent = useLiveQuery(() => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
@@ -56,6 +66,7 @@ export function Listen() {
       <div className={`stage ${phase}`}>
         <p className="phase" role="status">{LABEL[phase]}</p>
         <p className="heard" lang="es">{heard || (phase === "idle" ? "Say it in Spanish, hear it in English." : "…")}</p>
+        {phase === "translating" && <small>{step}</small>}
         {message && <p className="result">{message}</p>}
         <div className="row center">
           {!running && (

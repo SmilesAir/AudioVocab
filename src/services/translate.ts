@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { log } from "../log";
 import { db, getSettings, type ModelId } from "../db";
 
 /** US dollars per million tokens. */
@@ -66,6 +67,10 @@ export async function translate(heard: string, deadlineMs = 15_000): Promise<Tra
     maxRetries: 1,
   });
 
+  const signal = AbortSignal.timeout(deadlineMs);
+  const began = Date.now();
+  const took = () => `${((Date.now() - began) / 1000).toFixed(1)}s`;
+  log(`asking Claude (${model})`);
   let response;
   try {
     response = await client.messages.parse(
@@ -76,11 +81,15 @@ export async function translate(heard: string, deadlineMs = 15_000): Promise<Tra
         messages: [{ role: "user", content: heard }],
         output_config: { effort: "low", format: zodOutputFormat(Translation) },
       },
-      { signal: AbortSignal.timeout(deadlineMs) },
+      { signal },
     );
   } catch (e) {
-    throw explain(e);
+    // A reply that stalls halfway fails in many ways, but the cause is the deadline.
+    const error = signal.aborted ? new TranslateError("Claude took too long to answer.") : explain(e);
+    log(`Claude failed after ${took()}: ${error.message}`);
+    throw error;
   }
+  log(`Claude answered in ${took()}`);
 
   await recordUsage(model, response.usage.input_tokens, response.usage.output_tokens);
   const out = response.parsed_output;

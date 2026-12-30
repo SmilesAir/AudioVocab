@@ -30,6 +30,16 @@ it("gives up at the deadline when Claude never answers", async () => {
   await expect(translate("gato", 200)).rejects.toThrow("too long");
 });
 
+it("gives up at the deadline when a reply stalls halfway", async () => {
+  stub((_url, init) => new Response(new ReadableStream({
+    start(c) {
+      c.enqueue(new TextEncoder().encode("{"));
+      init.signal!.addEventListener("abort", () => c.error(init.signal!.reason));
+    },
+  }), { status: 400, headers: { "content-type": "application/json" } }));
+  await expect(translate("gato", 200)).rejects.toMatchObject({ message: expect.stringContaining("too long"), needsUser: false });
+});
+
 it("cleans pasted keys and recognises the wrong kind", () => {
   expect(cleanKey(" sk-ant-\u200bapi03\n-x ")).toBe("sk-ant-api03-x");
   expect(keyProblem("sk-ant-api03-x")).toBeNull();

@@ -2,7 +2,10 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
+const version = `${new Date().toISOString().slice(0, 16).replace("T", " ")} ${(process.env.GITHUB_SHA ?? "local").slice(0, 7)}`;
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   base: "./", // Works under any path, including GitHub Pages' /<repo>/.
   plugins: [
     react(),

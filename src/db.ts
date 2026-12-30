@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import { createEmptyCard, type Card } from "ts-fsrs";
+import { log } from "./log";
 
 export type Direction = "es-en" | "en-es";
 export type ModelId = "claude-haiku-5-5" | "claude-sonnet-5-6" | "claude-opus-5-6";
@@ -80,6 +81,9 @@ db.version(1).stores({
   reviews: "id, cardId, phraseId, at",
   settings: "id",
 });
+
+db.on("blocked", () => log("database blocked by another open copy of the app"));
+db.on("close", () => log("database closed by the browser"));
 
 export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...(await db.settings.get("main")) };

@@ -1,3 +1,4 @@
+import { log } from "./log";
 import { db, deletePhrase, newCards, normalize, type Phrase } from "./db";
 import type { Outcome } from "./listen/listenMachine";
 import { ImageError, preload, searchPictures } from "./services/images";
@@ -19,9 +20,13 @@ const alreadySaved = (p: Phrase): Outcome => ({
   commit: async () => {},
 });
 
+/** Saves the words first, untranslated, so nothing said is ever lost. */
 export async function lookup(heard: string): Promise<Outcome> {
+  log("checking saved words");
   const known = await findReady(normalize(heard));
   if (known) return alreadySaved(known);
+  log("saving what was heard");
+  await addPending(heard);
 
   let t: Translation;
   try {
@@ -32,14 +37,14 @@ export async function lookup(heard: string): Promise<Outcome> {
       say: "Saved for later",
       message: `${err.message} "${heard}" is saved to translate later.`,
       halt: err.needsUser,
-      commit: () => addPending(heard),
+      commit: async () => {},
     };
   }
   if (!t.understood) {
-    return { say: "Sorry, say that again", message: `Not sure what "${heard}" means. Not saved.`, commit: async () => {} };
+    return { say: "Sorry, say that again", message: `Not sure what "${heard}" means. Not saved.`, commit: () => dropPending(heard) };
   }
   const same = await findReady(normalize(t.spanish));
-  if (same) return alreadySaved(same);
+  if (same) return { ...alreadySaved(same), commit: () => dropPending(heard) };
   return { say: t.english, message: `${t.spanish} = ${t.english}`, commit: () => addTranslated(heard, t) };
 }
 
@@ -65,16 +70,21 @@ export async function addPending(heard: string): Promise<void> {
   });
 }
 
-/** Adds the phrase and its two cards. Replaces a pending entry for the same words. */
+async function dropPending(heard: string): Promise<void> {
+  await db.phrases.where("heardKey").equals(normalize(heard)).filter((p) => p.status === "pending").delete();
+}
+
+/** Turns the pending entry for these words into a phrase with two cards. */
 export async function addTranslated(heard: string, t: Translation): Promise<void> {
   const heardKey = normalize(heard);
   const key = normalize(t.spanish);
   const id = await db.transaction("rw", db.phrases, db.cards, async () => {
     const pending = await db.phrases.where("heardKey").equals(heardKey).filter((p) => p.status === "pending").first();
-    if (pending) await db.phrases.delete(pending.id);
+    if (!pending) return null; // Undone, or already translated by catchUp.
+    await db.phrases.delete(pending.id);
     if (await findReady(key)) return null;
     const phrase: Phrase = {
-      id: pending?.id ?? crypto.randomUUID(),
+      id: pending.id,
       key,
       heardKey,
       spanish: t.spanish.trim(),
@@ -86,7 +96,7 @@ export async function addTranslated(heard: string, t: Translation): Promise<void
       imageState: t.image_query?.trim() ? "wanted" : "done",
       status: "ready",
       attempts: 0,
-      createdAt: pending?.createdAt ?? Date.now(),
+      createdAt: pending.createdAt,
     };
     await db.phrases.add(phrase);
     await db.cards.bulkAdd(newCards(phrase.id, phrase.createdAt));
@@ -108,8 +118,7 @@ export async function retryPhrase(p: Phrase): Promise<void> {
   try {
     const t = await translate(p.spanish);
     if (!t.understood) throw new TranslateError("Claude couldn't make sense of this phrase. Edit or delete it.");
-    // It may have been deleted while Claude was working.
-    if (await db.phrases.get(p.id)) await addTranslated(p.spanish, t);
+    await addTranslated(p.spanish, t);
   } catch (e) {
     const temporary = e instanceof TranslateError && (e.needsUser || e.message.startsWith("No connection"));
     if (!temporary) await db.phrases.update(p.id, { attempts: p.attempts + 1 });

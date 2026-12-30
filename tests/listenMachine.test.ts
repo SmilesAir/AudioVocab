@@ -96,6 +96,18 @@ describe("ListenMachine", () => {
     expect(m.state.phase).toBe("idle");
   });
 
+  it("never stays stuck translating, and says where it stopped", async () => {
+    const { m } = setup([{ kind: "result", text: "hola" }], {
+      lookup: () => new Promise(() => {}),
+      step: () => "checking saved words",
+      stepLimitMs: 10,
+    });
+    m.start();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(m.state.phase).toBe("paused");
+    expect(m.state.message).toContain("checking saved words");
+  });
+
   it("pauses when the user has to fix something", async () => {
     const { m } = setup([{ kind: "result", text: "hola" }], {
       lookup: async () => ({ say: "later", message: "Add a key", halt: true, commit: async () => {} }),

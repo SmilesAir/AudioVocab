@@ -42,6 +42,17 @@ it("saves a phrase with two cards, once", async () => {
   expect(await db.phrases.count()).toBe(1);
 });
 
+it("saves the words before Claude answers, and respects Undo meanwhile", async () => {
+  let answer!: (t: Translation) => void;
+  mocked.mockReturnValue(new Promise((r) => (answer = r)));
+  const result = lookup("gato");
+  await vi.waitFor(async () => expect(await db.phrases.toArray()).toMatchObject([{ spanish: "gato", status: "pending" }]));
+  await deletePhrase((await db.phrases.toArray())[0].id);
+  answer(reply("gato", "cat"));
+  await (await result).commit();
+  expect(await db.phrases.count()).toBe(0);
+});
+
 it("does not save noise", async () => {
   mocked.mockResolvedValue({ ...reply("", ""), understood: false });
   await (await lookup("mmm")).commit();

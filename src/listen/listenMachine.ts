@@ -27,9 +27,13 @@ export interface ListenDeps {
   lock: { acquire(): void; release(): void };
   sleep(ms: number): Promise<void>;
   now(): number;
+  /** The step in progress, for the message when something gets stuck. */
+  step?(): string;
+  stepLimitMs?: number;
 }
 
 export const SILENCE_LIMIT_MS = 5 * 60_000;
+export const STEP_LIMIT_MS = 20_000;
 const MAX_FAILURES = 5;
 const QUICK_MS = 1000;
 
@@ -155,21 +159,33 @@ export class ListenMachine {
     }
   }
 
+  /** No single step may hold up listening, whatever the reason. */
+  private limit<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`stuck at "${this.deps.step?.() ?? "unknown step"}"`)),
+        this.deps.stepLimitMs ?? STEP_LIMIT_MS,
+      );
+    });
+    return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  }
+
   private async handle(heard: string, id: number): Promise<boolean> {
     const { signal } = this.abort;
     this.set({ phase: "translating", heard, message: "" });
     try {
-      const outcome = await this.deps.lookup(heard);
+      const outcome = await this.limit(this.deps.lookup(heard));
       if (this.run === id) {
         this.set({ phase: "speaking", message: outcome.message });
         await this.deps.speak(outcome.say, signal);
       }
       // Saved even if Stop was tapped: the user did say it.
-      await outcome.commit();
+      await this.limit(outcome.commit());
       return outcome.halt ?? false;
     } catch (e) {
       if (this.run === id) {
-        this.set({ message: `Couldn't save that phrase: ${e instanceof Error ? e.message : String(e)}` });
+        this.set({ message: `Couldn't finish that phrase: ${e instanceof Error ? e.message : String(e)}` });
       }
       return true;
     }
