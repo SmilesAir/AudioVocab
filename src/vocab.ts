@@ -20,13 +20,23 @@ const alreadySaved = (p: Phrase): Outcome => ({
   commit: async () => {},
 });
 
+/** What the latest lookup added, so it can be ignored even while still being saved. */
+let last: { id?: string; ignored: boolean } = { ignored: false };
+
+export async function forgetLast(): Promise<void> {
+  last.ignored = true;
+  if (last.id) await deletePhrase(last.id);
+}
+
 /** Saves the words first, untranslated, so nothing said is ever lost. */
 export async function lookup(heard: string): Promise<Outcome> {
+  const entry: typeof last = (last = { ignored: false });
   log("checking saved words");
   const known = await findReady(normalize(heard));
   if (known) return alreadySaved(known);
   log("saving what was heard");
-  await addPending(heard);
+  entry.id = await addPending(heard);
+  if (entry.ignored && entry.id) await deletePhrase(entry.id);
 
   let t: Translation;
   try {
@@ -48,11 +58,12 @@ export async function lookup(heard: string): Promise<Outcome> {
   return { say: t.english, message: `${t.spanish} = ${t.english}`, commit: () => addTranslated(heard, t) };
 }
 
-export async function addPending(heard: string): Promise<void> {
+/** Returns the new id, or undefined if these words were already waiting. */
+export async function addPending(heard: string): Promise<string | undefined> {
   const key = normalize(heard);
-  await db.transaction("rw", db.phrases, async () => {
-    if (await db.phrases.where("heardKey").equals(key).first()) return;
-    await db.phrases.add({
+  return db.transaction("rw", db.phrases, async () => {
+    if (await db.phrases.where("heardKey").equals(key).first()) return undefined;
+    return db.phrases.add({
       id: crypto.randomUUID(),
       key,
       heardKey: key,

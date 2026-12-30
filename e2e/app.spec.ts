@@ -185,6 +185,27 @@ test.describe("with mocks", () => {
     await expect(page.getByText("the butterfly")).toHaveCount(0);
   });
 
+  test("Ignore last removes the entry and keeps listening", async ({ page }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await addKeys(page);
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByRole("button", { name: "Start listening" }).click();
+    const ignore = page.getByRole("button", { name: "Ignore last" });
+    await expect(ignore).toBeDisabled();
+    await page.waitForFunction(() => (window as any).mic);
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
+    await expect(page.locator(".words img")).toBeVisible();
+    await expect(page.locator(".phase")).toHaveText("Listening for Spanish");
+    await page.screenshot({ path: "test-results/ignore.png" });
+    await ignore.click();
+    await expect(page.locator(".words li")).toHaveCount(0);
+    await expect(page.locator(".stage")).toContainText('Ignored "la mariposa".');
+    await page.waitForFunction(() => (window as any).mic);
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa")); // Still works afterwards.
+    await expect(page.locator(".words li")).toHaveCount(1);
+  });
+
   test("Undo while translating keeps the word from being announced", async ({ page }) => {
     await mockPhone(page);
     let answer!: () => void;

@@ -4,7 +4,7 @@ import { db, normalize, saveSettings, getSettings } from "../src/db";
 import { grade } from "../src/practice/scheduler";
 import { translate, TranslateError, type Translation } from "../src/services/translate";
 import { ImageError, searchPictures } from "../src/services/images";
-import { catchUp, deletePhrase, editPhrase, lookup } from "../src/vocab";
+import { catchUp, deletePhrase, editPhrase, forgetLast, lookup } from "../src/vocab";
 
 vi.mock("../src/services/images", async (original) => ({
   ...(await original<typeof import("../src/services/images")>()),
@@ -51,6 +51,24 @@ it("saves the words before Claude answers, and respects Undo meanwhile", async (
   answer(reply("gato", "cat"));
   await (await result).commit();
   expect(await db.phrases.count()).toBe(0);
+});
+
+it("forgets only what the latest lookup added", async () => {
+  mocked.mockResolvedValue(reply("gato", "cat"));
+  await (await lookup("gato")).commit();
+  await lookup("gato"); // Already saved, so ignoring this must not delete it.
+  await forgetLast();
+  expect(await db.phrases.count()).toBe(1);
+
+  mocked.mockResolvedValue(reply("perro", "dog"));
+  const early = lookup("perro");
+  await forgetLast(); // Before it has even been saved.
+  await (await early).commit();
+  expect((await db.phrases.toArray()).map((p) => p.spanish)).toEqual(["gato"]);
+
+  await (await lookup("perro")).commit();
+  await forgetLast();
+  expect([await db.phrases.count(), await db.cards.count()]).toEqual([1, 2]);
 });
 
 it("does not save noise", async () => {

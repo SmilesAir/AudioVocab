@@ -4,7 +4,7 @@ import { ListenMachine, type Phase } from "../listen/listenMachine";
 import { latestStep, log, onLog } from "../log";
 import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
 import { ScreenLock } from "../services/wakeLock";
-import { deletePhrase, lookup } from "../vocab";
+import { deletePhrase, forgetLast, lookup } from "../vocab";
 import { useSavedList } from "../useSavedList";
 import { PhraseEditor } from "./PhraseEditor";
 
@@ -25,6 +25,10 @@ export function Listen() {
         lookup: (heard) => {
           log(`heard "${heard}"`);
           return lookup(heard);
+        },
+        forget: () => {
+          log("ignoring the last entry");
+          return forgetLast();
         },
         speak: async (text, signal) => {
           log("speaking");
@@ -101,6 +105,7 @@ export function Listen() {
             </button>
           )}
           {phase !== "idle" && <button className="big" onClick={() => machine.stop()}>Stop</button>}
+          {running && <button className="big" disabled={!heard} onClick={() => void machine.ignore()}>Ignore last</button>}
         </div>
         {lockProblem && <p role="alert">{lockProblem}</p>}
       </div>

@@ -22,6 +22,7 @@ function setup(script: RecognizeResult[], over: Partial<ListenDeps> = {}) {
       message: heard,
       commit: async () => void log.push(`save:${heard}`),
     })),
+    forget: vi.fn(async () => {}),
     speak: async (text) => {
       expect(micOpen).toBe(false);
       log.push(`say:${text}`);
@@ -42,6 +43,54 @@ describe("ListenMachine", () => {
     await settle();
     expect(log).toEqual(["mic", "say:en:hola", "save:hola", "mic", "say:en:gato", "save:gato", "mic"]);
     expect(m.state.phase).toBe("listening");
+  });
+
+  it("ignores a phrase that is being spoken, or was just saved, and listens again", async () => {
+    const spoken = setup([{ kind: "result", text: "hola" }], { speak: (_, signal) => new Promise((r) => signal.addEventListener("abort", () => r())) });
+    spoken.m.start();
+    await settle();
+    expect(spoken.m.state.phase).toBe("speaking");
+    await spoken.m.ignore();
+    await settle();
+    expect(spoken.deps.forget).toHaveBeenCalledOnce();
+    expect(spoken.log.filter((l) => l === "mic")).toHaveLength(2);
+    expect(spoken.m.state).toEqual({ phase: "listening", heard: "", message: 'Ignored "hola".' });
+
+    const saved = setup([{ kind: "result", text: "hola" }]);
+    saved.m.start();
+    await settle();
+    await saved.m.ignore();
+    await saved.m.ignore(); // Nothing left to ignore.
+    expect(saved.deps.forget).toHaveBeenCalledOnce();
+    expect(saved.m.state.phase).toBe("listening");
+  });
+
+  it("ignores words still being heard without touching the entry before them", async () => {
+    let sessions = 0;
+    const { m, deps } = setup([], {
+      recognize: (signal, onInterim) => {
+        if (++sessions === 1) onInterim("ho");
+        // Chrome can still hand over the words it had when the mic is closed.
+        return new Promise((r) => signal.addEventListener("abort", () => r({ kind: "result", text: "hola" })));
+      },
+    });
+    m.start();
+    await settle();
+    await m.ignore();
+    await settle();
+    expect(sessions).toBe(2);
+    expect(deps.lookup).not.toHaveBeenCalled();
+    expect(deps.forget).not.toHaveBeenCalled();
+    expect(m.state.phase).toBe("listening");
+  });
+
+  it("does not open the mic when ignoring a phrase typed while not listening", async () => {
+    const { m, log } = setup([], { lookup: () => new Promise(() => {}) });
+    void m.submit("hola");
+    await m.ignore();
+    await settle();
+    expect(m.state.phase).toBe("idle");
+    expect(log).not.toContain("mic");
   });
 
   it("holds the screen lock from start to stop, including while paused", async () => {

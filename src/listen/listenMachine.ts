@@ -23,6 +23,8 @@ export interface ListenState {
 export interface ListenDeps {
   recognize(signal: AbortSignal, onInterim: (text: string) => void): Promise<RecognizeResult>;
   lookup(heard: string): Promise<Outcome>;
+  /** Remove what the latest lookup added. Words that were already saved stay. */
+  forget(): Promise<void>;
   speak(text: string, signal: AbortSignal): Promise<void>;
   lock: { acquire(): void; release(): void };
   sleep(ms: number): Promise<void>;
@@ -49,6 +51,11 @@ export class ListenMachine {
   private mic: AbortController | null = null;
   private typed: string[] = [];
   private undone = false;
+  /** Words are arriving that have not been looked up yet. */
+  private hearing = false;
+  private discard = false;
+  /** Where to return after a phrase typed while not listening. */
+  private rest: Phase | null = null;
   private listeners = new Set<() => void>();
 
   constructor(private deps: ListenDeps) {}
@@ -79,6 +86,7 @@ export class ListenMachine {
   start() {
     if (this.active) return;
     const id = this.newRun();
+    this.rest = null;
     this.deps.lock.acquire();
     this.set({ phase: "listening", heard: "", message: "" });
     void this.loop(id);
@@ -98,6 +106,38 @@ export class ListenMachine {
     this.set({ phase: "paused", message });
   }
 
+  /** Drop the phrase on screen, whether heard, translating, speaking or saved, and listen again. */
+  async ignore() {
+    const { heard, phase } = this.state;
+    if (!this.active || !heard) return;
+    const message = `Ignored "${heard}".`;
+    if (this.hearing) {
+      // Not saved yet: only this microphone session has to go.
+      this.hearing = false;
+      this.discard = true;
+      this.mic?.abort();
+      this.set({ heard: "", message });
+      return;
+    }
+    if (phase === "listening") this.set({ heard: "", message });
+    else {
+      const id = this.newRun();
+      this.set({ phase: this.rest ?? "listening", heard: "", message });
+      if (this.rest) {
+        const next = this.typed.shift();
+        if (next) void this.submit(next);
+      } else {
+        // Let the speaker's last sound fade before the mic opens.
+        void this.deps.sleep(250).then(() => this.loop(id));
+      }
+    }
+    try {
+      await this.limit(this.deps.forget());
+    } catch {
+      this.set({ message: `Couldn't remove "${heard}". Try Undo in the list below.` });
+    }
+  }
+
   /** The phrase on screen was undone: clear it, and don't announce it if it is still being translated. */
   undo(message: string) {
     this.undone = true;
@@ -115,6 +155,7 @@ export class ListenMachine {
     }
     const before = this.state.phase;
     const id = this.newRun();
+    this.rest = before;
     await this.handle(text, id);
     while (this.run === id && this.typed.length) await this.handle(this.typed.shift()!, id);
     if (this.run === id) this.set({ phase: before });
@@ -131,13 +172,18 @@ export class ListenMachine {
       if (!text) {
         this.set({ phase: "listening" });
         const began = this.deps.now();
+        this.hearing = this.discard = false;
         const mic = (this.mic = new AbortController());
         const r = await this.deps.recognize(mic.signal, (heard) => {
-          if (this.run === id) this.set({ heard });
+          if (this.run !== id || this.discard) return;
+          this.hearing = true;
+          this.set({ heard });
         });
         if (this.mic === mic) this.mic = null;
         if (this.run !== id) return;
-        if (this.typed.length) continue;
+        this.hearing = false;
+        if (this.discard) quietSince = this.deps.now();
+        if (this.discard || this.typed.length) continue;
 
         if (r.kind === "result") text = r.text;
         else {
