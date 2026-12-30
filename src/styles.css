@@ -78,4 +78,5 @@ fieldset { border: 1px solid var(--line); border-radius: 0.6rem; margin: 0; min-
 .choices button { padding: 0; aspect-ratio: 1; overflow: hidden; border-width: 3px; }
 .choices [aria-pressed="true"] { border-color: var(--gold); }
 .choices img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.show-key { margin-bottom: 1.25rem; }
 .backup label { margin-top: 1rem; }

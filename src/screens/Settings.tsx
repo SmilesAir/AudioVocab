@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { exportBackup, readBackup, restoreBackup } from "../backup";
 import { saveSettings, type Accent, type ModelId, type Settings } from "../db";
-import { PRICES } from "../services/translate";
+import { cleanKey, keyProblem, PRICES, translate } from "../services/translate";
 import { useSettings } from "../useSettings";
 import { catchUp } from "../vocab";
 
@@ -19,26 +19,47 @@ export function SettingsScreen() {
 function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["usage"] }) {
   const [form, setForm] = useState(initial);
   const [saved, setSaved] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // One tiny real translation (about $0.0002) proves the key, credit and model all work.
+  const checkKey = async (key: string) => {
+    if (!key) return;
+    const problem = keyProblem(key);
+    if (problem) return setCheck({ ok: false, text: problem });
+    setCheck({ ok: true, text: "Checking the key with Claude…" });
+    try {
+      await translate("hola");
+      setCheck({ ok: true, text: "The key works." });
+      void catchUp();
+    } catch (e) {
+      setCheck({ ok: false, text: e instanceof Error ? e.message : "The key couldn't be checked." });
+    }
+  };
   const update = (patch: Partial<Settings>) => {
     setForm({ ...form, ...patch });
     setSaved(false);
+    setCheck(null);
   };
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const { claudeKey, model, accent, newPerDay } = form;
-        void saveSettings({ claudeKey: claudeKey.trim(), model, accent, newPerDay }).then(() => {
+        const { model, accent, newPerDay } = form;
+        const claudeKey = cleanKey(form.claudeKey);
+        void saveSettings({ claudeKey, model, accent, newPerDay }).then(() => {
+          setForm({ ...form, claudeKey });
           setSaved(true);
-          void catchUp();
+          void checkKey(claudeKey);
         });
       }}
     >
       <label>
         Claude API key
-        <input type="password" autoComplete="off" value={form.claudeKey} onChange={(e) => update({ claudeKey: e.target.value })} />
+        <input type={showKey ? "text" : "password"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.claudeKey} onChange={(e) => update({ claudeKey: e.target.value })} />
         <small>From platform.claude.com. Set a low monthly spend limit there. Stored only on this phone.</small>
       </label>
+      <button type="button" className="show-key" onClick={() => setShowKey(!showKey)}>{showKey ? "Hide key" : "Show key"}</button>
       <label>
         Translation model
         <select value={form.model} onChange={(e) => update({ model: e.target.value as ModelId })}>
@@ -61,6 +82,7 @@ function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["
       </label>
       <button className="primary">Save settings</button>
       {saved && <p role="status">Settings saved.</p>}
+      {check && <p role={check.ok ? "status" : "alert"}>{check.text}</p>}
       <h2>Claude usage</h2>
       <p>
         {usage.calls} translations, {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens, about ${usage.cost.toFixed(4)} in total.

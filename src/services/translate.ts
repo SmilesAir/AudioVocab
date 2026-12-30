@@ -43,7 +43,19 @@ export class TranslateError extends Error {
   }
 }
 
-export async function translate(heard: string): Promise<Translation> {
+/** Removes spaces, line breaks and invisible characters that come along when pasting. */
+export const cleanKey = (key: string) => key.replace(/[^\x21-\x7e]/g, "");
+
+/** Spots the wrong kind of key before asking Claude. */
+export function keyProblem(key: string): string | null {
+  if (key.startsWith("sk-ant-admin")) return "This is an Admin key. Create a regular API key instead.";
+  if (key.startsWith("sk-ant-oat")) return "This is a sign-in token, not an API key.";
+  if (!key.startsWith("sk-ant-")) return "This doesn't look like a Claude API key. They start with sk-ant-.";
+  return null;
+}
+
+/** The whole attempt, retries included, ends by the deadline so listening never gets stuck. */
+export async function translate(heard: string, deadlineMs = 15_000): Promise<Translation> {
   const { claudeKey, model, accent } = await getSettings();
   if (!claudeKey) throw new TranslateError("Add your Claude API key in Settings.", true);
 
@@ -51,19 +63,21 @@ export async function translate(heard: string): Promise<Translation> {
   const client = new Anthropic({
     apiKey: claudeKey,
     dangerouslyAllowBrowser: true,
-    timeout: 20_000,
     maxRetries: 1,
   });
 
   let response;
   try {
-    response = await client.messages.parse({
-      model,
-      max_tokens: 4000,
-      system: accent === "es-CO" ? SYSTEM + MEDELLIN : SYSTEM,
-      messages: [{ role: "user", content: heard }],
-      output_config: { effort: "low", format: zodOutputFormat(Translation) },
-    });
+    response = await client.messages.parse(
+      {
+        model,
+        max_tokens: 4000,
+        system: accent === "es-CO" ? SYSTEM + MEDELLIN : SYSTEM,
+        messages: [{ role: "user", content: heard }],
+        output_config: { effort: "low", format: zodOutputFormat(Translation) },
+      },
+      { signal: AbortSignal.timeout(deadlineMs) },
+    );
   } catch (e) {
     throw explain(e);
   }
@@ -80,21 +94,29 @@ export async function translate(heard: string): Promise<Translation> {
 }
 
 function explain(e: unknown): TranslateError {
+  if (e instanceof Anthropic.APIUserAbortError) return new TranslateError("Claude took too long to answer.");
+  const reason = e instanceof Anthropic.APIError ? serverMessage(e) : "";
   if (e instanceof Anthropic.AuthenticationError) {
-    return new TranslateError("Claude rejected the API key. Check it in Settings.", true);
+    return new TranslateError(`Claude rejected the API key (${reason}). Check it in Settings.`, true);
   }
   if (e instanceof Anthropic.PermissionDeniedError) {
-    return new TranslateError("This API key can't use the selected model.", true);
+    return new TranslateError(`This API key isn't allowed to do that (${reason}).`, true);
   }
   if (e instanceof Anthropic.RateLimitError) {
-    return new TranslateError("Claude's rate or spend limit was reached.");
+    return new TranslateError(`Claude's rate or spend limit was reached (${reason}).`);
   }
   if (e instanceof Anthropic.APIConnectionError) return new TranslateError("No connection to Claude.");
   if (e instanceof Anthropic.APIError) {
     // Covers an empty credit balance, which arrives as a 400.
-    return new TranslateError(`Claude error: ${e.message}`, e.status === 400 || e.status === 402);
+    return new TranslateError(`Claude error ${e.status}: ${reason}`, e.status === 400 || e.status === 402);
   }
   return new TranslateError("Claude's reply couldn't be read.");
+}
+
+/** Claude's own explanation, such as a missing credit balance. */
+function serverMessage(e: InstanceType<typeof Anthropic.APIError>): string {
+  const body = e.error as { error?: { message?: string } } | undefined;
+  return (body?.error?.message ?? e.message).replace(/\.$/, "");
 }
 
 async function recordUsage(model: ModelId, input: number, output: number) {

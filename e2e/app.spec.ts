@@ -93,9 +93,11 @@ async function mockPhone(page: Page) {
 
 async function addKeys(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Claude API key").fill("test-key");
+  await page.getByLabel("Claude API key").fill(" sk-ant-api03-test\u200b ");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
+  await expect(page.getByText("The key works.")).toBeVisible();
+  await expect(page.getByLabel("Claude API key")).toHaveValue("sk-ant-api03-test");
 }
 
 test.describe("with mocks", () => {
