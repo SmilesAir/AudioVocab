@@ -20,7 +20,7 @@ const Backup = z.object({
   exportedAt: z.string(),
   settings: z.object({
     model: z.enum(["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]),
-    accent: z.enum(["es-MX", "es-ES", "es-US"]),
+    accent: z.enum(["es-MX", "es-CO", "es-ES", "es-US"]),
     newPerDay: z.number().int().min(0),
   }),
   phrases: z.array(

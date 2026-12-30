@@ -102,6 +102,20 @@ async function addKeys(page: Page) {
 test.describe("with mocks", () => {
   test.use({ serviceWorkers: "block" });
 
+  test("the Medellín accent reaches the microphone and Claude", async ({ page }) => {
+    const calls = await mockPhone(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Spanish accent").selectOption({ label: "Colombia (Medellín)" });
+    await addKeys(page);
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByRole("button", { name: "Start listening" }).click();
+    await page.waitForFunction(() => (window as any).mic?.lang === "es-CO");
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
+    await expect(page.getByText("la mariposa = the butterfly")).toBeVisible();
+    expect(calls[0].system).toContain("Medellín");
+  });
+
   test("add a phrase by voice, practice both cards, keep progress after reload", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));

@@ -117,11 +117,18 @@ function describe(code: string): RecognizeResult {
   }
 }
 
-function pickVoice(lang: string): SpeechSynthesisVoice | undefined {
+const LATIN_AMERICAN = ["es-co", "es-us", "es-419", "es-mx"];
+
+/** Few phones have a Colombian voice, so prefer another Latin American one to Spain. */
+export function pickVoice(lang: string, voices = speechSynthesis.getVoices()): SpeechSynthesisVoice | undefined {
   const tag = (v: SpeechSynthesisVoice) => v.lang.replace("_", "-").toLowerCase();
-  const voices = speechSynthesis.getVoices();
   const want = lang.toLowerCase();
-  return voices.find((v) => tag(v) === want) ?? voices.find((v) => tag(v).startsWith(want.slice(0, 2)));
+  const near = want === "es-co" ? LATIN_AMERICAN : [want];
+  for (const l of near) {
+    const match = voices.find((v) => tag(v) === l);
+    if (match) return match;
+  }
+  return voices.find((v) => tag(v).startsWith(want.slice(0, 2)));
 }
 
 // Held here because Chrome can garbage-collect a speaking utterance and lose its events.
@@ -135,7 +142,10 @@ export function speak(text: string, lang: string, signal?: AbortSignal): Promise
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
     const voice = pickVoice(lang);
-    if (voice) u.voice = voice;
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang; // Some Android versions follow lang and ignore voice.
+    }
     const done = () => {
       clearTimeout(watchdog);
       signal?.removeEventListener("abort", cancel);

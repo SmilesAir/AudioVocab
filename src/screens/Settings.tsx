@@ -54,6 +54,7 @@ function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["
         Spanish accent
         <select value={form.accent} onChange={(e) => update({ accent: e.target.value as Accent })}>
           <option value="es-MX">Mexico</option>
+          <option value="es-CO">Colombia (Medellín)</option>
           <option value="es-ES">Spain</option>
           <option value="es-US">United States</option>
         </select>

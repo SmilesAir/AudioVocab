@@ -3,7 +3,7 @@ import { createEmptyCard, type Card } from "ts-fsrs";
 
 export type Direction = "es-en" | "en-es";
 export type ModelId = "claude-haiku-5-5" | "claude-sonnet-5-6" | "claude-opus-5-6";
-export type Accent = "es-MX" | "es-ES" | "es-US";
+export type Accent = "es-MX" | "es-CO" | "es-ES" | "es-US";
 
 export interface Picture {
   url: string;
