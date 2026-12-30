@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { db, getSettings, normalize, type Phrase } from "../db";
 import { ListenMachine, type Phase } from "../listen/listenMachine";
 import { latestStep, log, onLog } from "../log";
+import { otherCopyOpen } from "../openCopies";
 import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
 import { ScreenLock } from "../services/wakeLock";
 import { deletePhrase, forgetLast, lookup } from "../vocab";
@@ -44,6 +45,8 @@ export function Listen() {
   const { phase, heard, message } = useSyncExternalStore(machine.subscribe, machine.getState);
   const step = useSyncExternalStore(onLog, latestStep);
   const [undoProblem, setUndoProblem] = useState<string | null>(null);
+  const [otherCopy, setOtherCopy] = useState(false);
+  const stuck = undoProblem !== null || message.includes('stuck at "');
   const [typed, setTyped] = useState("");
   const [editing, setEditing] = useState<Phrase | null>(null);
   const recent = useSavedList("latest words", () => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
@@ -58,6 +61,15 @@ export function Listen() {
       machine.stop();
     };
   }, [machine]);
+
+  // Another open copy is the usual reason the database doesn't answer.
+  useEffect(() => {
+    setOtherCopy(false);
+    if (!stuck) return;
+    let current = true;
+    void otherCopyOpen().then((open) => current && setOtherCopy(open));
+    return () => void (current = false);
+  }, [stuck]);
 
   const start = () => {
     unlockSpeech();
@@ -108,6 +120,7 @@ export function Listen() {
           {running && <button className="big" disabled={!heard} onClick={() => void machine.ignore()}>Ignore last</button>}
         </div>
         {lockProblem && <p role="alert">{lockProblem}</p>}
+        {otherCopy && <p role="alert">AudioVocab is also open in another tab. Close that tab, then try again.</p>}
       </div>
 
       <form

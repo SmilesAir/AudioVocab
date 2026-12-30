@@ -39,7 +39,7 @@ export function Practice() {
   // When nothing is due yet, look again so a learning card appears by itself.
   useEffect(() => {
     if (!view || view.card) return;
-    const t = setInterval(() => void load(), 30_000);
+    const t = setInterval(() => document.visibilityState === "visible" && void load(), 30_000);
     return () => clearInterval(t);
   }, [view, load]);
 

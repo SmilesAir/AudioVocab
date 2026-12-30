@@ -3,6 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { log } from "../log";
 import { db, getSettings, type ModelId } from "../db";
+import { whenVisible } from "../openCopies";
 
 /** US dollars per million tokens. */
 export const PRICES: Record<ModelId, { input: number; output: number; label: string }> = {
@@ -88,6 +89,8 @@ export async function translate(heard: string, deadlineMs = 15_000): Promise<Tra
     const error = signal.aborted ? new TranslateError("Claude took too long to answer.") : explain(e);
     log(`Claude failed after ${took()}: ${error.message}`);
     throw error;
+  } finally {
+    await whenVisible(); // Callers save the result next.
   }
   log(`Claude answered in ${took()}`);
 

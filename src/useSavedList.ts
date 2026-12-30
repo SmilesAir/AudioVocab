@@ -1,6 +1,6 @@
-import { useLiveQuery } from "dexie-react-hooks";
 import type { Phrase } from "./db";
 import { log } from "./log";
+import { useVisibleQuery } from "./useVisibleQuery";
 
 const lastSeen = new Map<string, Phrase[]>();
 const SLOW_MS = 1000;
@@ -10,7 +10,7 @@ const SLOW_MS = 1000;
  * while the database is read again. `name` must be unique to the query.
  */
 export function useSavedList(name: string, query: () => Promise<Phrase[]>): Phrase[] | undefined {
-  return useLiveQuery(
+  return useVisibleQuery(
     async () => {
       const began = Date.now();
       const slow = setTimeout(() => log(`still loading ${name} from the database`), SLOW_MS);
@@ -26,7 +26,7 @@ export function useSavedList(name: string, query: () => Promise<Phrase[]>): Phra
         clearTimeout(slow);
       }
     },
-    [name],
+    name,
     lastSeen.get(name),
   );
 }

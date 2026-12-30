@@ -2,6 +2,7 @@ import { log } from "./log";
 import { db, deletePhrase, newCards, normalize, type Phrase } from "./db";
 import type { Outcome } from "./listen/listenMachine";
 import { ImageError, preload, searchPictures } from "./services/images";
+import { whenVisible } from "./openCopies";
 import { translate, TranslateError, type Translation } from "./services/translate";
 
 const MAX_AUTO_ATTEMPTS = 5;
@@ -120,6 +121,7 @@ export async function fetchPicture(id: string): Promise<void> {
   const p = await db.phrases.get(id);
   if (!p?.imageQuery || p.imageState !== "wanted") return;
   const [image = null] = await searchPictures(p.imageQuery);
+  await whenVisible();
   // Skip if the user chose or removed a picture while the search ran.
   await db.phrases.where("id").equals(id).filter((x) => x.imageState === "wanted").modify({ image, imageState: "done" });
   if (image) preload(image.url);
@@ -150,11 +152,16 @@ function retryLater(e: unknown) {
 export function catchUp(): Promise<void> {
   return (catchingUp ??= (async () => {
     try {
+      await whenVisible();
       const pending = await db.phrases.where("status").equals("pending").toArray();
-      for (const p of pending) if (p.attempts < MAX_AUTO_ATTEMPTS) await retryPhrase(p);
+      for (const p of pending) {
+        await whenVisible();
+        if (p.attempts < MAX_AUTO_ATTEMPTS) await retryPhrase(p);
+      }
       const wanted = await db.phrases.where("imageState").equals("wanted").primaryKeys();
       for (const [i, id] of wanted.entries()) {
         if (i) await new Promise((r) => setTimeout(r, 3000)); // Go easy on a free service.
+        await whenVisible();
         await fetchPicture(id);
       }
     } catch (e) {

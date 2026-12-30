@@ -258,6 +258,83 @@ test.describe("with mocks", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  test("a hidden copy leaves the database alone until it is shown again", async ({ page, context }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await addKeys(page);
+    const other = await context.newPage();
+    await mockPhone(other);
+    // Counted from before the app loads, because Dexie may keep its own reference.
+    await other.addInitScript(() => {
+      (window as any).whileHidden = 0;
+      const real = IDBTransaction.prototype.objectStore;
+      IDBTransaction.prototype.objectStore = function (name) {
+        if (document.visibilityState === "hidden") (window as any).whileHidden++;
+        return real.call(this, name);
+      };
+    });
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    await other.route("https://api.anthropic.com/**", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await other.goto("/");
+    await other.getByLabel("Type a Spanish phrase").fill("mariposa");
+    const asked = other.waitForRequest("https://api.anthropic.com/**");
+    await other.getByRole("button", { name: "Add" }).click();
+    await asked;
+    const show = (state: string) =>
+      other.evaluate((s) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await show("hidden");
+    const answered = other.waitForResponse((r) => r.url().includes("api.anthropic.com") && r.request().method() === "POST");
+    answer();
+    await answered;
+    // The copy on screen changes the list, which the hidden one would normally reload.
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByLabel("Type a Spanish phrase").fill("la mariposa");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".words")).toContainText("the butterfly");
+    await other.waitForTimeout(1000);
+    expect(await other.evaluate(() => (window as any).whileHidden)).toBe(0);
+    await show("visible");
+    await expect(other.locator(".words")).toContainText("the butterfly");
+    await expect(other.getByText("Waiting to translate")).toHaveCount(0);
+  });
+
+  test("says when another open copy is blocking the database", async ({ page, context }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await page.getByLabel("Type a Spanish phrase").fill("gato");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".words li")).toHaveCount(1);
+    const other = await context.newPage();
+    await mockPhone(other);
+    await other.goto("/");
+    await expect(other.locator(".words li")).toHaveCount(1);
+    await other.evaluate(
+      () =>
+        new Promise<void>((locked) => {
+          indexedDB.open("audiovocab").onsuccess = (e) => {
+            const store = (e.target as IDBOpenDBRequest).result.transaction("phrases", "readwrite").objectStore("phrases");
+            const hold = () => {
+              locked();
+              store.count().onsuccess = hold;
+            };
+            hold();
+          };
+        }),
+    );
+    await page.getByRole("button", { name: "Undo gato" }).click();
+    await expect(page.getByText("AudioVocab is also open in another tab.")).toBeVisible();
+    await other.close(); // Closing the other copy frees the database.
+    await expect(page.locator(".words li")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
   test("the word list stays on screen when switching tabs", async ({ page }) => {
     await mockPhone(page);
     await page.goto("/");
