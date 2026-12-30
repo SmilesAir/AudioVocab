@@ -1,6 +1,6 @@
 import { db, deletePhrase, newCards, normalize, type Phrase } from "./db";
 import type { Outcome } from "./listen/listenMachine";
-import { preload, searchPictures } from "./services/images";
+import { ImageError, preload, searchPictures } from "./services/images";
 import { translate, TranslateError, type Translation } from "./services/translate";
 
 const MAX_AUTO_ATTEMPTS = 5;
@@ -92,7 +92,7 @@ export async function addTranslated(heard: string, t: Translation): Promise<void
     await db.cards.bulkAdd(newCards(phrase.id, phrase.createdAt));
     return phrase.id;
   });
-  if (id) void fetchPicture(id).catch(() => {}); // Stays "wanted" and is retried by catchUp.
+  if (id) void fetchPicture(id).catch(retryLater); // Stays "wanted" until then.
 }
 
 export async function fetchPicture(id: string): Promise<void> {
@@ -118,6 +118,13 @@ export async function retryPhrase(p: Phrase): Promise<void> {
 }
 
 let catchingUp: Promise<void> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function retryLater(e: unknown) {
+  if (!(e instanceof ImageError)) return;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void catchUp(), e.retryMs);
+}
 
 /** Finish work that failed earlier: translations first, then pictures. */
 export function catchUp(): Promise<void> {
@@ -126,9 +133,12 @@ export function catchUp(): Promise<void> {
       const pending = await db.phrases.where("status").equals("pending").toArray();
       for (const p of pending) if (p.attempts < MAX_AUTO_ATTEMPTS) await retryPhrase(p);
       const wanted = await db.phrases.where("imageState").equals("wanted").primaryKeys();
-      for (const id of wanted) await fetchPicture(id);
-    } catch {
-      /* Still offline or no key. The next catch-up tries again. */
+      for (const [i, id] of wanted.entries()) {
+        if (i) await new Promise((r) => setTimeout(r, 3000)); // Go easy on a free service.
+        await fetchPicture(id);
+      }
+    } catch (e) {
+      retryLater(e); // Otherwise still offline or no key; the next catch-up tries again.
     } finally {
       catchingUp = null;
     }

@@ -7,9 +7,9 @@ export type Accent = "es-MX" | "es-CO" | "es-ES" | "es-US";
 
 export interface Picture {
   url: string;
-  photographer: string;
-  photographerUrl: string;
   pageUrl: string;
+  author: string;
+  license: string;
 }
 
 export interface Phrase {
@@ -24,7 +24,7 @@ export interface Phrase {
   exampleEn: string;
   imageQuery: string | null;
   image: Picture | null;
-  /** "wanted" means a search still has to run (offline, or no Pexels key yet). */
+  /** "wanted" means a search still has to run (offline, or the picture service was busy). */
   imageState: "wanted" | "done";
   /** Pending phrases have no translation yet, and no cards. */
   status: "ready" | "pending";
@@ -52,7 +52,6 @@ export interface Review {
 export interface Settings {
   id: "main";
   claudeKey: string;
-  pexelsKey: string;
   model: ModelId;
   accent: Accent;
   newPerDay: number;
@@ -62,7 +61,6 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   id: "main",
   claudeKey: "",
-  pexelsKey: "",
   model: "claude-haiku-5-5",
   accent: "es-MX",
   newPerDay: 20,

@@ -95,14 +95,14 @@ export function PhraseEditor({ phrase, onClose }: { phrase: Phrase; onClose: () 
           </div>
           <div className="choices">
             {choices.map((c) => (
-              <button type="button" key={c.url} aria-pressed={c.url === image?.url} aria-label={`Use photo by ${c.photographer}`} onClick={() => choose(c)}>
+              <button type="button" key={c.url} aria-pressed={c.url === image?.url} aria-label={`Use photo by ${c.author}`} onClick={() => choose(c)}>
                 <img src={c.url} alt="" crossOrigin="anonymous" />
               </button>
             ))}
           </div>
           {choices.length > 0 && (
             <small>
-              Photos provided by <a href="https://www.pexels.com" target="_blank" rel="noreferrer">Pexels</a>
+              Photos from <a href="https://commons.wikimedia.org" target="_blank" rel="noreferrer">Wikimedia Commons</a>
             </small>
           )}
         </fieldset>

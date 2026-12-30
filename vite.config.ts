@@ -28,7 +28,7 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png}"],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.origin === "https://images.pexels.com",
+            urlPattern: ({ url, request }) => request.destination === "image" && url.hostname.endsWith(".wikimedia.org"),
             handler: "CacheFirst",
             options: { cacheName: "pictures", expiration: { maxEntries: 3000 }, cacheableResponse: { statuses: [200] } },
           },

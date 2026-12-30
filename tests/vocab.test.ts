@@ -3,7 +3,13 @@ import { exportBackup, readBackup, restoreBackup } from "../src/backup";
 import { db, normalize, saveSettings, getSettings } from "../src/db";
 import { grade } from "../src/practice/scheduler";
 import { translate, TranslateError, type Translation } from "../src/services/translate";
+import { ImageError, searchPictures } from "../src/services/images";
 import { catchUp, deletePhrase, editPhrase, lookup } from "../src/vocab";
+
+vi.mock("../src/services/images", async (original) => ({
+  ...(await original<typeof import("../src/services/images")>()),
+  searchPictures: vi.fn(),
+}));
 
 vi.mock("../src/services/translate", async (original) => ({
   ...(await original<typeof import("../src/services/translate")>()),
@@ -53,6 +59,15 @@ it("keeps a phrase when offline and translates it later", async () => {
   expect(await db.cards.count()).toBe(2);
 });
 
+it("retries a picture by itself when the picture service was busy", async () => {
+  const picture = { url: "https://upload.wikimedia.org/a.jpg", pageUrl: "https://commons.wikimedia.org/a", author: "Ana", license: "CC0" };
+  vi.mocked(searchPictures).mockRejectedValueOnce(new ImageError("busy", 30)).mockResolvedValueOnce([picture]);
+  mocked.mockResolvedValue({ ...reply("gato", "cat"), image_query: "cat" });
+  await (await lookup("gato")).commit();
+  expect((await db.phrases.toArray())[0].imageState).toBe("wanted");
+  await vi.waitFor(async () => expect((await db.phrases.toArray())[0]).toMatchObject({ image: picture, imageState: "done" }));
+});
+
 it("lets a pending phrase be translated by hand, and deletes everything it owns", async () => {
   mocked.mockRejectedValue(new TranslateError("no key", true));
   const o = await lookup("perro");
@@ -68,7 +83,7 @@ it("lets a pending phrase be translated by hand, and deletes everything it owns"
 
 it("round-trips a backup without leaking keys", async () => {
   mocked.mockResolvedValue(reply("gato", "cat"));
-  await saveSettings({ claudeKey: "secret-claude", pexelsKey: "secret-pexels", newPerDay: 7 });
+  await saveSettings({ claudeKey: "secret-claude", newPerDay: 7 });
   await (await lookup("gato")).commit();
   const [card] = await db.cards.toArray();
   await grade(card.id, 3);

@@ -27,8 +27,8 @@ function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const { claudeKey, pexelsKey, model, accent, newPerDay } = form;
-        void saveSettings({ claudeKey: claudeKey.trim(), pexelsKey: pexelsKey.trim(), model, accent, newPerDay }).then(() => {
+        const { claudeKey, model, accent, newPerDay } = form;
+        void saveSettings({ claudeKey: claudeKey.trim(), model, accent, newPerDay }).then(() => {
           setSaved(true);
           void catchUp();
         });
@@ -38,11 +38,6 @@ function SettingsForm({ initial, usage }: { initial: Settings; usage: Settings["
         Claude API key
         <input type="password" autoComplete="off" value={form.claudeKey} onChange={(e) => update({ claudeKey: e.target.value })} />
         <small>From platform.claude.com. Set a low monthly spend limit there. Stored only on this phone.</small>
-      </label>
-      <label>
-        Pexels API key
-        <input type="password" autoComplete="off" value={form.pexelsKey} onChange={(e) => update({ pexelsKey: e.target.value })} />
-        <small>Free from pexels.com/api. Used to find pictures.</small>
       </label>
       <label>
         Translation model
@@ -97,7 +92,7 @@ function BackupTools() {
   return (
     <div className="backup">
       <h2>Backup</h2>
-      <p>Your words live only on this phone. Backups include words and progress, but not your API keys.</p>
+      <p>Your words live only on this phone. Backups include words and progress, but not your API key.</p>
       <button onClick={() => void download()}>Export backup</button>
       <label>
         Import backup

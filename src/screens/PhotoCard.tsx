@@ -5,14 +5,10 @@ export function PhotoCard({ image }: { image: Picture }) {
     <figure>
       <img src={image.url} alt="" crossOrigin="anonymous" />
       <figcaption>
-        Photo by{" "}
         <a href={image.pageUrl} target="_blank" rel="noreferrer">
-          {image.photographer}
-        </a>{" "}
-        on{" "}
-        <a href="https://www.pexels.com" target="_blank" rel="noreferrer">
-          Pexels
+          {image.author}
         </a>
+        {image.license && `, ${image.license}`}, Wikimedia Commons
       </figcaption>
     </figure>
   );

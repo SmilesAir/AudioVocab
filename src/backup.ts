@@ -34,7 +34,7 @@ const Backup = z.object({
       exampleEn: z.string(),
       imageQuery: z.string().nullable(),
       image: z
-        .object({ url: https, photographer: z.string(), photographerUrl: https, pageUrl: https })
+        .object({ url: https, pageUrl: https, author: z.string(), license: z.string() })
         .nullable(),
       imageState: z.enum(["wanted", "done"]),
       status: z.enum(["ready", "pending"]),

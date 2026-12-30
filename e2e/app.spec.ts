@@ -79,13 +79,13 @@ async function mockPhone(page: Page) {
       },
     });
   });
-  await page.route("https://api.pexels.com/**", (route) =>
+  await page.route("https://commons.wikimedia.org/**", (route) =>
     route.fulfill({
-      headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
-      json: { photos: [{ url: "https://www.pexels.com/photo/1", photographer: "Ana", photographer_url: "https://www.pexels.com/@ana", src: { medium: "https://images.pexels.com/1.png" } }] },
+      headers: { "access-control-allow-origin": "*" },
+      json: { query: { pages: [{ index: 1, imageinfo: [{ thumburl: "https://upload.wikimedia.org/1.png", descriptionurl: "https://commons.wikimedia.org/wiki/File:1.png", extmetadata: { Artist: { value: "<a href=\"//x\">Ana</a>" }, LicenseShortName: { value: "CC BY 4.0" } } }] }] } },
     }),
   );
-  await page.route("https://images.pexels.com/**", (route) =>
+  await page.route("https://upload.wikimedia.org/**", (route) =>
     route.fulfill({ body: PIXEL, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }),
   );
   return calls;
@@ -94,7 +94,6 @@ async function mockPhone(page: Page) {
 async function addKeys(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Claude API key").fill("test-key");
-  await page.getByLabel("Pexels API key").fill("test-key");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
 }
