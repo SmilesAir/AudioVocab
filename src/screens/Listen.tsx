@@ -1,0 +1,108 @@
+import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { db, getSettings, type Phrase } from "../db";
+import { ListenMachine, type Phase } from "../listen/listenMachine";
+import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
+import { ScreenLock } from "../services/wakeLock";
+import { deletePhrase, lookup } from "../vocab";
+import { PhraseEditor } from "./PhraseEditor";
+
+const LABEL: Record<Phase, string> = {
+  idle: "Ready",
+  listening: "Listening for Spanish",
+  translating: "Translating",
+  speaking: "Speaking",
+  paused: "Paused",
+};
+
+export function Listen() {
+  const [lockProblem, setLockProblem] = useState<string | null>(null);
+  const [machine] = useState(
+    () =>
+      new ListenMachine({
+        recognize: async (signal, onInterim) => recognizeOnce((await getSettings()).accent, signal, onInterim),
+        lookup,
+        speak: (text, signal) => speak(text, "en-US", signal),
+        lock: new ScreenLock(setLockProblem),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        now: Date.now,
+      }),
+  );
+  const { phase, heard, message } = useSyncExternalStore(machine.subscribe, machine.getState);
+  const [typed, setTyped] = useState("");
+  const [editing, setEditing] = useState<Phrase | null>(null);
+  const recent = useLiveQuery(() => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") machine.pause("Paused while the app was in the background.");
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      machine.stop();
+    };
+  }, [machine]);
+
+  const start = () => {
+    unlockSpeech();
+    machine.start();
+  };
+  const running = phase !== "idle" && phase !== "paused";
+
+  return (
+    <section className="listen">
+      <h1>Listen</h1>
+      <div className={`stage ${phase}`}>
+        <p className="phase" role="status">{LABEL[phase]}</p>
+        <p className="heard" lang="es">{heard || (phase === "idle" ? "Say it in Spanish, hear it in English." : "…")}</p>
+        {message && <p className="result">{message}</p>}
+        <div className="row center">
+          {!running && (
+            <button className="primary big" onClick={start}>
+              {phase === "paused" ? "Tap to resume" : "Start listening"}
+            </button>
+          )}
+          {phase !== "idle" && <button className="big" onClick={() => machine.stop()}>Stop</button>}
+        </div>
+        {lockProblem && <p role="alert">{lockProblem}</p>}
+      </div>
+
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          unlockSpeech();
+          void machine.submit(typed);
+          setTyped("");
+        }}
+      >
+        <input lang="es" aria-label="Type a Spanish phrase" placeholder="Or type a Spanish phrase" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <button disabled={!typed.trim()}>Add</button>
+      </form>
+
+      {recent && recent.length > 0 && (
+        <>
+          <h2>Latest words</h2>
+          <ul className="words">
+            {recent.map((p) => (
+              <li key={p.id}>
+                {p.image && <img src={p.image.url} alt="" crossOrigin="anonymous" />}
+                <span className="grow">
+                  <b lang="es">{p.spanish}</b>
+                  <span>{p.english || "Waiting to translate"}</span>
+                </span>
+                <button aria-label={`Edit ${p.spanish}`} onClick={() => setEditing(p)}>Edit</button>
+                {/* Undo is for fresh mistakes; older words are deleted from the editor, with a warning. */}
+                {Date.now() - p.createdAt < 60 * 60_000 && (
+                  <button aria-label={`Undo ${p.spanish}`} onClick={() => void deletePhrase(p.id)}>Undo</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {editing && <PhraseEditor phrase={editing} onClose={() => setEditing(null)} />}
+    </section>
+  );
+}

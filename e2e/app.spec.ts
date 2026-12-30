@@ -1,0 +1,197 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+/** Stand-ins for the phone's microphone, voice and screen lock, plus both web services. */
+async function mockPhone(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.spoken = [];
+    w.locks = { held: 0 };
+    w.micWhileSpeaking = false;
+    let speaking = false;
+    w.SpeechRecognition = w.webkitSpeechRecognition = class extends EventTarget {
+      start() {
+        if (speaking) w.micWhileSpeaking = true;
+        w.mic = this;
+      }
+      stop() {
+        if (w.mic === this) w.mic = null;
+        setTimeout(() => this.dispatchEvent(new Event("end")));
+      }
+      abort() {
+        this.stop();
+      }
+    };
+    w.sayIntoMic = (text: string) => {
+      const result = Object.assign([{ transcript: text }], { isFinal: true });
+      w.mic.dispatchEvent(Object.assign(new Event("result"), { results: [result] }));
+    };
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        cancel() {},
+        speak(u: SpeechSynthesisUtterance) {
+          if (!u.text) return;
+          speaking = true;
+          w.spoken.push(`${u.lang}:${u.text}`);
+          setTimeout(() => {
+            speaking = false;
+            u.onend?.(new Event("end") as SpeechSynthesisEvent);
+          }, 50);
+        },
+      },
+    });
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        async request() {
+          w.locks.held++;
+          const s: any = new EventTarget();
+          s.released = false;
+          s.release = async () => {
+            if (s.released) return;
+            s.released = true;
+            w.locks.held--;
+            s.dispatchEvent(new Event("release"));
+          };
+          return s;
+        },
+      },
+    });
+  });
+  const calls: any[] = [];
+  await page.route("https://api.anthropic.com/**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+    }
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    const translation = {
+      understood: true, spanish: "la mariposa", english: "the butterfly",
+      example_es: "La mariposa es azul.", example_en: "The butterfly is blue.", image_query: "butterfly",
+    };
+    await route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        id: "msg_1", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null,
+        content: [{ type: "thinking", thinking: "", signature: "x" }, { type: "text", text: JSON.stringify(translation) }],
+        usage: { input_tokens: 500, output_tokens: 300 },
+      },
+    });
+  });
+  await page.route("https://api.pexels.com/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
+      json: { photos: [{ url: "https://www.pexels.com/photo/1", photographer: "Ana", photographer_url: "https://www.pexels.com/@ana", src: { medium: "https://images.pexels.com/1.png" } }] },
+    }),
+  );
+  await page.route("https://images.pexels.com/**", (route) =>
+    route.fulfill({ body: PIXEL, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }),
+  );
+  return calls;
+}
+
+async function addKeys(page: Page) {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Claude API key").fill("test-key");
+  await page.getByLabel("Pexels API key").fill("test-key");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+}
+
+test.describe("with mocks", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("add a phrase by voice, practice both cards, keep progress after reload", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const calls = await mockPhone(page);
+    await page.goto("/");
+    await addKeys(page);
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByRole("button", { name: "Start listening" }).click();
+    await page.waitForFunction(() => (window as any).mic && (window as any).locks.held === 1);
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
+    await expect(page.getByText("la mariposa = the butterfly")).toBeVisible();
+    await page.waitForFunction(() => (window as any).mic); // Listening again by itself.
+    expect(await page.evaluate(() => [(window as any).spoken, (window as any).micWhileSpeaking])).toEqual([["en-US:the butterfly"], false]);
+    expect(calls[0]).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "low", format: { type: "json_schema" } } });
+    await expect(page.locator(".words img")).toBeVisible();
+    await page.screenshot({ path: "test-results/listen.png" });
+    await page.getByRole("button", { name: "Stop" }).click();
+    expect(await page.evaluate(() => (window as any).locks.held)).toBe(0);
+
+    await page.getByRole("button", { name: "Practice" }).click();
+    for (const dir of ["es-en", "en-es"]) {
+      const card = page.locator(`.card[data-dir="${dir}"]`);
+      await expect(card.locator("figure img")).toBeVisible(); // Picture on the front.
+      await expect(card.getByText(dir === "es-en" ? "the butterfly" : "la mariposa", { exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: "Show answer" }).click();
+      await expect(card.locator("figure img")).toBeVisible(); // And on the back.
+      await expect(card.getByText("La mariposa es azul.")).toBeVisible();
+      await page.screenshot({ path: `test-results/${dir}.png` });
+      await page.getByRole("button", { name: /^Easy/ }).click();
+    }
+    await expect(page.getByText("You're done for now.")).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Practice" }).click();
+    await expect(page.getByText("You're done for now.")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("without a key, the phrase is kept and listening pauses", async ({ page }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start listening" }).click();
+    await page.waitForFunction(() => (window as any).mic);
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
+    await expect(page.getByRole("button", { name: "Tap to resume" })).toBeVisible();
+    await expect(page.getByText("Waiting to translate")).toBeVisible();
+    await addKeys(page); // Saving a key finishes the waiting phrase.
+    await page.getByRole("button", { name: "Words" }).click();
+    await expect(page.getByText("the butterfly")).toBeVisible();
+  });
+
+  test("edit a word, change its picture, then back up and restore", async ({ page }) => {
+    await mockPhone(page);
+    page.on("dialog", (d) => d.accept());
+    await page.goto("/");
+    await addKeys(page);
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByLabel("Type a Spanish phrase").fill("mariposa");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".words img")).toBeVisible();
+    await page.getByRole("button", { name: "Words" }).click();
+    await page.locator(".word").click();
+    await page.getByLabel("English", { exact: true }).fill("butterfly");
+    await page.getByRole("button", { name: "Remove picture" }).click();
+    await page.getByRole("button", { name: "Find pictures" }).click();
+    await page.getByRole("button", { name: "Use photo by Ana" }).click();
+    await page.screenshot({ path: "test-results/editor.png" });
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".word")).toContainText("butterfly");
+
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.screenshot({ path: "test-results/settings.png", fullPage: true });
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export backup" }).click()]);
+    const file = await download.path();
+    await page.getByRole("button", { name: "Words" }).click();
+    await page.locator(".word").click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("Words you add will appear here.")).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Import backup").setInputFiles(file);
+    await expect(page.getByText("Restored 1 phrase.")).toBeVisible();
+    await page.getByRole("button", { name: "Words" }).click();
+    await expect(page.locator(".word")).toContainText("butterfly");
+  });
+});
+
+test("opens offline after the first visit", async ({ page, context }) => {
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Start listening" })).toBeVisible();
+});
