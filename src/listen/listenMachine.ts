@@ -48,6 +48,7 @@ export class ListenMachine {
   private abort = new AbortController();
   private mic: AbortController | null = null;
   private typed: string[] = [];
+  private undone = false;
   private listeners = new Set<() => void>();
 
   constructor(private deps: ListenDeps) {}
@@ -95,6 +96,12 @@ export class ListenMachine {
     if (!this.active) return;
     this.newRun();
     this.set({ phase: "paused", message });
+  }
+
+  /** The phrase on screen was undone: clear it, and don't announce it if it is still being translated. */
+  undo(message: string) {
+    this.undone = true;
+    this.set({ heard: "", message });
   }
 
   /** Typed input follows the same path as speech. */
@@ -173,9 +180,14 @@ export class ListenMachine {
 
   private async handle(heard: string, id: number): Promise<boolean> {
     const { signal } = this.abort;
+    this.undone = false;
     this.set({ phase: "translating", heard, message: "" });
     try {
       const outcome = await this.limit(this.deps.lookup(heard));
+      if (this.run === id && this.undone) {
+        await this.limit(outcome.commit());
+        return false;
+      }
       if (this.run === id) {
         this.set({ phase: "speaking", message: outcome.message });
         await this.deps.speak(outcome.say, signal);

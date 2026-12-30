@@ -171,6 +171,72 @@ test.describe("with mocks", () => {
     expect(await page.evaluate(() => localStorage.getItem("audiovocab-log"))).not.toContain("sk-ant");
   });
 
+  test("Undo removes the word from the list and the panel", async ({ page }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await addKeys(page);
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByLabel("Type a Spanish phrase").fill("mariposa");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".words img")).toBeVisible();
+    await page.getByRole("button", { name: "Undo la mariposa" }).click();
+    await expect(page.locator(".words li")).toHaveCount(0);
+    await expect(page.locator(".stage")).toContainText('Removed "la mariposa".');
+    await expect(page.getByText("the butterfly")).toHaveCount(0);
+  });
+
+  test("Undo while translating keeps the word from being announced", async ({ page }) => {
+    await mockPhone(page);
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    await page.goto("/");
+    await addKeys(page);
+    await page.route("https://api.anthropic.com/**", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
+    await page.getByRole("button", { name: "Start listening" }).click();
+    await page.waitForFunction(() => (window as any).mic);
+    await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
+    await page.getByRole("button", { name: "Undo la mariposa" }).click();
+    await expect(page.locator(".stage")).toContainText('Removed "la mariposa".');
+    answer();
+    await expect(page.locator(".phase")).toHaveText("Listening for Spanish");
+    await expect(page.locator(".stage")).toContainText('Removed "la mariposa".');
+    await expect(page.locator(".words li")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).spoken)).toEqual([]);
+  });
+
+  test("Undo says so when the database stalls", async ({ page }) => {
+    await mockPhone(page);
+    await page.goto("/");
+    await page.getByLabel("Type a Spanish phrase").fill("gato");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator(".phase")).toHaveText("Ready");
+    await expect(page.locator(".words li")).toHaveCount(1);
+    // Hold a write lock from a second connection, so the delete has to wait.
+    await page.evaluate(
+      () =>
+        new Promise<void>((locked) => {
+          indexedDB.open("audiovocab").onsuccess = (e) => {
+            const db = (e.target as IDBOpenDBRequest).result;
+            const store = db.transaction("phrases", "readwrite").objectStore("phrases");
+            const hold = () => {
+              locked();
+              if (!(window as any).unlock) store.count().onsuccess = hold;
+            };
+            hold();
+          };
+        }),
+    );
+    await page.getByRole("button", { name: "Undo gato" }).click();
+    await expect(page.getByRole("alert")).toContainText('Still trying to remove "gato"');
+    await page.evaluate(() => ((window as any).unlock = true));
+    await expect(page.locator(".stage")).toContainText('Removed "gato".');
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
   test("edit a word, change its picture, then back up and restore", async ({ page }) => {
     await mockPhone(page);
     page.on("dialog", (d) => d.accept());

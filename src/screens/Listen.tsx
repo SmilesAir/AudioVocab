@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { db, getSettings, type Phrase } from "../db";
+import { db, getSettings, normalize, type Phrase } from "../db";
 import { ListenMachine, type Phase } from "../listen/listenMachine";
 import { latestStep, log, onLog } from "../log";
 import { recognizeOnce, speak, unlockSpeech } from "../services/speech";
@@ -39,6 +39,7 @@ export function Listen() {
   );
   const { phase, heard, message } = useSyncExternalStore(machine.subscribe, machine.getState);
   const step = useSyncExternalStore(onLog, latestStep);
+  const [undoProblem, setUndoProblem] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [editing, setEditing] = useState<Phrase | null>(null);
   const recent = useLiveQuery(() => db.phrases.orderBy("createdAt").reverse().limit(8).toArray());
@@ -57,6 +58,31 @@ export function Listen() {
   const start = () => {
     unlockSpeech();
     machine.start();
+  };
+  const undo = async (p: Phrase) => {
+    log(`undoing "${p.spanish}"`);
+    setUndoProblem(null);
+    // A stalled database never answers or fails, so say something rather than look broken.
+    const slow = setTimeout(() => {
+      log("undo is stuck waiting for the database");
+      setUndoProblem(`Still trying to remove "${p.spanish}". If it stays, close the app fully and open it again.`);
+    }, 3000);
+    try {
+      await deletePhrase(p.id);
+      log("undone");
+      setUndoProblem(null);
+    } catch (e) {
+      log(`undo failed: ${String(e)}`);
+      setUndoProblem(`Couldn't remove "${p.spanish}". Try again.`);
+      return;
+    } finally {
+      clearTimeout(slow);
+    }
+    // Leave the panel alone if it has moved on to another phrase.
+    const shown = machine.getState();
+    if ([p.key, p.heardKey].includes(normalize(shown.heard)) || shown.message.startsWith(`${p.spanish} = `)) {
+      machine.undo(`Removed "${p.spanish}".`);
+    }
   };
   const running = phase !== "idle" && phase !== "paused";
 
@@ -95,6 +121,7 @@ export function Listen() {
       {recent && recent.length > 0 && (
         <>
           <h2>Latest words</h2>
+          {undoProblem && <p role="alert">{undoProblem}</p>}
           <ul className="words">
             {recent.map((p) => (
               <li key={p.id}>
@@ -106,7 +133,7 @@ export function Listen() {
                 <button aria-label={`Edit ${p.spanish}`} onClick={() => setEditing(p)}>Edit</button>
                 {/* Undo is for fresh mistakes; older words are deleted from the editor, with a warning. */}
                 {Date.now() - p.createdAt < 60 * 60_000 && (
-                  <button aria-label={`Undo ${p.spanish}`} onClick={() => void deletePhrase(p.id)}>Undo</button>
+                  <button aria-label={`Undo ${p.spanish}`} onClick={() => void undo(p)}>Undo</button>
                 )}
               </li>
             ))}
