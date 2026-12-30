@@ -16,6 +16,7 @@ async function findReady(key: string): Promise<Phrase | undefined> {
 }
 
 const alreadySaved = (p: Phrase): Outcome => ({
+  spanish: p.spanish,
   say: p.english,
   message: `${p.spanish} = ${p.english} (already in your words)`,
   commit: async () => {},
@@ -56,7 +57,7 @@ export async function lookup(heard: string): Promise<Outcome> {
   }
   const same = await findReady(normalize(t.spanish));
   if (same) return { ...alreadySaved(same), commit: () => dropPending(heard) };
-  return { say: t.english, message: `${t.spanish} = ${t.english}`, commit: () => addTranslated(heard, t) };
+  return { spanish: t.spanish, say: t.english, message: `${t.spanish} = ${t.english}`, commit: () => addTranslated(heard, t) };
 }
 
 /** Returns the new id, or undefined if these words were already waiting. */

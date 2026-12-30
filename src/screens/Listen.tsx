@@ -31,9 +31,9 @@ export function Listen() {
           log("ignoring the last entry");
           return forgetLast();
         },
-        speak: async (text, signal) => {
-          log("speaking");
-          await speak(text, "en-US", signal);
+        speak: async (text, signal, lang) => {
+          log(`speaking ${lang === "es" ? "Spanish" : "English"}`);
+          await speak(text, lang === "es" ? (await getSettings()).accent : "en-US", signal);
           log("finished speaking");
         },
         step: latestStep,

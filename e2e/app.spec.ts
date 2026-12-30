@@ -115,6 +115,8 @@ test.describe("with mocks", () => {
     await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
     await expect(page.getByText("la mariposa = the butterfly")).toBeVisible();
     expect(calls[0].system).toContain("Medellín");
+    await page.waitForFunction(() => (window as any).spoken.length === 2);
+    expect(await page.evaluate(() => (window as any).spoken)).toEqual(["es-CO:la mariposa", "en-US:the butterfly"]);
   });
 
   test("add a phrase by voice, practice both cards, keep progress after reload", async ({ page }) => {
@@ -129,7 +131,7 @@ test.describe("with mocks", () => {
     await page.evaluate(() => (window as any).sayIntoMic("la mariposa"));
     await expect(page.getByText("la mariposa = the butterfly")).toBeVisible();
     await page.waitForFunction(() => (window as any).mic); // Listening again by itself.
-    expect(await page.evaluate(() => [(window as any).spoken, (window as any).micWhileSpeaking])).toEqual([["en-US:the butterfly"], false]);
+    expect(await page.evaluate(() => [(window as any).spoken, (window as any).micWhileSpeaking])).toEqual([["es-MX:la mariposa", "en-US:the butterfly"], false]);
     expect(calls[0]).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "low", format: { type: "json_schema" } } });
     await expect(page.locator(".words img")).toBeVisible();
     await page.screenshot({ path: "test-results/listen.png" });

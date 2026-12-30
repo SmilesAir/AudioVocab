@@ -5,8 +5,10 @@ export type RecognizeResult =
 
 export type Phase = "idle" | "listening" | "translating" | "speaking" | "paused";
 
-/** What a phrase turned into. `say` is spoken, then `commit` saves it. */
+/** What a phrase turned into. `spanish` then `say` are spoken, then `commit` saves it. */
 export interface Outcome {
+  /** Repeated first, to confirm what was understood. */
+  spanish?: string;
   say: string;
   message: string;
   /** Listening should pause until the user fixes something. */
@@ -25,7 +27,7 @@ export interface ListenDeps {
   lookup(heard: string): Promise<Outcome>;
   /** Remove what the latest lookup added. Words that were already saved stay. */
   forget(): Promise<void>;
-  speak(text: string, signal: AbortSignal): Promise<void>;
+  speak(text: string, signal: AbortSignal, lang: "es" | "en"): Promise<void>;
   lock: { acquire(): void; release(): void };
   sleep(ms: number): Promise<void>;
   now(): number;
@@ -236,7 +238,8 @@ export class ListenMachine {
       }
       if (this.run === id) {
         this.set({ phase: "speaking", message: outcome.message });
-        await this.deps.speak(outcome.say, signal);
+        if (outcome.spanish) await this.deps.speak(outcome.spanish, signal, "es");
+        if (this.run === id && !this.undone) await this.deps.speak(outcome.say, signal, "en");
       }
       // Saved even if Stop was tapped: the user did say it.
       await this.limit(outcome.commit());

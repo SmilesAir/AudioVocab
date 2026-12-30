@@ -45,6 +45,21 @@ describe("ListenMachine", () => {
     expect(m.state.phase).toBe("listening");
   });
 
+  it("says the Spanish, then the English, and drops the English if undone in between", async () => {
+    const said: string[] = [];
+    let undoing = false;
+    const { m } = setup([{ kind: "result", text: "gato" }, { kind: "result", text: "gato" }], {
+      lookup: async () => ({ spanish: "el gato", say: "the cat", message: "", commit: async () => void (undoing = true) }),
+      speak: async (text, _, lang) => {
+        said.push(`${lang}:${text}`);
+        if (undoing) m.undo("Removed.");
+      },
+    });
+    m.start();
+    await settle();
+    expect(said).toEqual(["es:el gato", "en:the cat", "es:el gato"]);
+  });
+
   it("ignores a phrase that is being spoken, or was just saved, and listens again", async () => {
     const spoken = setup([{ kind: "result", text: "hola" }], { speak: (_, signal) => new Promise((r) => signal.addEventListener("abort", () => r())) });
     spoken.m.start();
